@@ -135,29 +135,37 @@ my_cached_task(1, debug=True) # still uses the cache
 
 You can configure custom cache policy logic through the use of cache key functions.
 A cache key function is a function that accepts two positional arguments:
-- The first argument corresponds to the `TaskRunContext`, which stores task run metadata. For example, 
-this object has attributes `task_run_id`, `flow_run_id`, and `task`, all of which can be used in your
-custom logic.
+- The first argument is a `TaskRunContext`. Use `context.task_run.id` for the task run ID,
+`context.task_run.flow_run_id` for the parent flow run ID, and `context.task` for the task.
+The flow run ID is `None` for tasks running outside a flow.
 - The second argument corresponds to a dictionary of input values to the task. For example, 
 if your task has the signature `fn(x, y, z)` then the dictionary will have keys "x", "y", and "z" with corresponding values that can be used to compute your cache key.
 
 This function can then be specified using the `cache_key_fn` argument on 
 the [task decorator](https://reference.prefect.io/prefect/tasks/#prefect.tasks.task).
 
-For example:
+For example, include the flow run ID, task key, and inputs to reuse a result only for
+matching calls to this task within the same flow run:
 
 ```python
-from prefect import task
+from prefect import flow, task
+from prefect.utilities.hashing import hash_objects
 
 
-def static_cache_key(context, parameters):
-    # return a constant
-    return "static cache key"
+def flow_cache_key(context, parameters):
+    return hash_objects(context.task_run.flow_run_id, context.task.task_key, parameters)
 
 
-@task(cache_key_fn=static_cache_key)
+@task(cache_key_fn=flow_cache_key, persist_result=True)
 def my_cached_task(x: int):
     return x + 1
+
+
+@flow
+def example():
+    my_cached_task(1)
+    my_cached_task(1)  # Reuses the first result
+    my_cached_task(2)  # Computes a new result
 ```
 
 ### Cache storage
